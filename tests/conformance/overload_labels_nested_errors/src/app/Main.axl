@@ -1,0 +1,30 @@
+package app
+
+data class Box<T>(val net: Int, val tax: Int, val raw: T) {
+    constructor(tax: Int, net: Int, wrapper: Holder<T>) = this(net, tax, wrapper.value)
+}
+
+data class Holder<T>(val value: T)
+
+fn price(tax: Int, net: Int, currency: String) -> Int = tax * 10 + net
+fn price(net: Int, tax: Int, currency: Long) -> Int = tax * 10 + net
+
+fn checked() -> Result<Int, String> = Ok(10)
+fn post() -> Result<Int, String> {
+    val priceNow = price(net = 90, tax = try checked(), currency = "EUR")
+    return Ok(priceNow)
+}
+
+fn main() {
+    val x = Box<String>(tax = 25, net = 105, wrapper = "order")
+    val y = Box<String>(net = 105, tax = 25, raw = Holder<String>("test"))
+    println(x)
+    println(y)
+    println(price(net = 100, tax = 20, currency = 1L) + price(net = 90, tax = 10, currency = "EUR"))
+    println(price(
+        tax = 10,
+        net = 90,
+        currency = 1L
+    ))
+    println(post())
+}

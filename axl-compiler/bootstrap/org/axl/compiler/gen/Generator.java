@@ -22,6 +22,7 @@ import org.axl.compiler.JavaClasses.ClassShape;
 import org.axl.compiler.JavaClasses.Signature;
 import org.axl.compiler.JavaClasses.TypeTerm;
 import org.axl.compiler.JavaTypes;
+import org.axl.compiler.LabelSites;
 import org.axl.compiler.LineMap;
 import org.axl.compiler.Options;
 import org.axl.compiler.ast.Decl;
@@ -137,6 +138,7 @@ import org.axl.compiler.check.Whens;
     public Expr.@Nullable Member assignedMember;
     public final Set<String> accessorReads;
     public final ArrayList<GeneratedUnit.Kept> keptComparisons;
+    public final LabelSites labelSites;
     public final Map<String, List<String>> referred;
     public @Nullable Set<String> components;
     public final HashSet<String> boxedLocals;
@@ -224,6 +226,7 @@ import org.axl.compiler.check.Whens;
         this.assignedMember = null;
         this.accessorReads = new HashSet<String>();
         this.keptComparisons = new ArrayList<GeneratedUnit.Kept>();
+        this.labelSites = new LabelSites();
         this.referred = new HashMap<String, List<String>>();
         this.components = null;
         this.boxedLocals = new HashSet<String>();
@@ -3430,7 +3433,7 @@ import org.axl.compiler.check.Whens;
             }
             case Expr.GenericNew e$5 -> {
                 typeConstructorLambdas(e$5);
-                return genericNew(e$5, argsCode(e$5.args(), inLambda, e$5.pos().line()));
+                return genericNew(e$5, argsCode(e$5.args(), inLambda, e$5.pos().line(), e$5.labels()));
             }
             case Expr.MethodRef e$6 -> {
                 return heldQualifier(e$6.target(), e$6.name(), exprIn(e$6.target(), inLambda)) + "::" + e$6.name();
@@ -3528,7 +3531,7 @@ import org.axl.compiler.check.Whens;
         if (target != null && isPath(target) && isTypeName(c.name())) {
             final var path = Expr.pathName(target);
             final var generic = (path == null ? "" : diamond(path + "." + c.name(), c));
-            return "new " + exprIn(target, inLambda) + "." + c.name() + generic + "(" + argsCode(c.args(), inLambda, c.pos().line()) + ")";
+            return "new " + exprIn(target, inLambda) + "." + c.name() + generic + "(" + argsCode(c.args(), inLambda, c.pos().line(), c.labels()) + ")";
         }
         if (target != null) {
             if (isStaticName(target) && java.util.Objects.equals(Expr.pathName(target), file.className())) {
@@ -3545,7 +3548,7 @@ import org.axl.compiler.check.Whens;
         passArraysToConstructor(c);
         final var args = widenedArgs(c);
         recordCallbackTargets(c, args);
-        return callCode(c, argsCode(args, inLambda, c.pos().line()));
+        return callCode(c, argsCode(args, inLambda, c.pos().line(), c.labels()));
     }
     private void passArraysToConstructor(Expr.Call c) {
         if (Character.isUpperCase(c.name().charAt(0)) && !declaredFunctions.contains(c.name()) && declaredType(c.name()) == null &&
@@ -4736,6 +4739,9 @@ import org.axl.compiler.check.Whens;
         return (known.startsWith("@") || known.startsWith("!") ? known.substring(known.lastIndexOf(":") + 1) : known);
     }
     private Chains.Chain flattened(Expr e) {
+        if (!analysis.overloadLabels().isEmpty()) {
+            recordCalls(e, false);
+        }
         return Chains.flattenReading(e, m -> readsAccessor(m));
     }
     /**
@@ -5417,8 +5423,27 @@ import org.axl.compiler.check.Whens;
         return (witness == null ? name : "<" + witness + ">" + name);
     }
     private String argsCode(List<Expr> args, boolean inLambda, int line) {
+        return argsCode(args, inLambda, line, Nulls.present(Nulls.<List<org.axl.compiler.ast.Expr.@Nullable Label>>or(Nulls.map(callsByArguments.get(args), $n1 -> $n1.labels()), () -> List.<Expr.@Nullable Label>of())).value());
+    }
+    private String argsCode(List<Expr> args, boolean inLambda, int line, List<Expr.@Nullable Label> labels) {
         final var codes = args.stream().map(Nulls.asGiven(a -> argument(a, inLambda))).toList();
-        return joinedArgs(args, codes, line);
+        return joinedArgs(args, labelled(codes, labels), line);
+    }
+    /** Retain a label only if it depends on which overload javac selects. */
+    private List<String> labelled(List<String> codes, List<Expr.@Nullable Label> labels) {
+        if (analysis.overloadLabels().isEmpty() || labels.isEmpty()) {
+            return codes;
+        }
+        final var result = new ArrayList<String>(codes);
+        var i = 0;
+        while (i < labels.size()) {
+            final var label = labels.get(i);
+            if (label != null && analysis.overloadLabels().contains(label)) {
+                result.set(i, labelSites.mark(label) + result.get(i));
+            }
+            i += 1;
+        }
+        return result;
     }
     /** Where a `?.` argument, also on the left of `?:`, cannot be moved into a temporary, Nulls.typed gives it its type. */
     private String argument(Expr arg, boolean inLambda) {
@@ -5811,7 +5836,7 @@ import org.axl.compiler.check.Whens;
         if (!Lifts.needed(e)) {
             return new Lifted(expr(e), isPure(e));
         }
-        recordCalls(e);
+        recordCalls(e, true);
         switch (e) {
             case Expr.Try e$1 -> {
                 return new Lifted(unwrapTry(line, e$1), true);
@@ -5838,7 +5863,7 @@ import org.axl.compiler.check.Whens;
                 return chainLifted(line, deconstructed(flattened(e$8)));
             }
             case Expr.GenericNew e$9 -> {
-                return new Lifted(genericNew(e$9, codes(operands(line, e$9.args()))), false);
+                return new Lifted(genericNew(e$9, codes(operands(line, e$9.args()), e$9.labels())), false);
             }
             case Expr.MethodRef e$10 -> {
                 return new Lifted(heldQualifier(e$10.target(), e$10.name(), lifted(line, e$10.target()).code()) + "::" + e$10.name(), false);
@@ -5929,7 +5954,7 @@ import org.axl.compiler.check.Whens;
     private Lifted liftedCall(int line, Expr.Call c) {
         if (c.target() == null) {
             passArraysToConstructor(c);
-            return new Lifted(callCode(c, codes(operands(line, c.args()))), false);
+            return new Lifted(callCode(c, codes(operands(line, c.args()), c.labels())), false);
         }
         typeJavaLambdas(c);
         return chainLifted(line, deconstructed(flattened(c)));
@@ -5963,14 +5988,15 @@ import org.axl.compiler.check.Whens;
         return code + "." + target$2.name();
     }
     /** Keep the original call even for an intermediate step of a chain with a lifted argument. */
-    private void recordCalls(Expr e) {
+    private void recordCalls(Expr e, boolean lifted) {
         @Nullable Expr current = e;
         while (current != null) {
             final var step = current;
             if (step instanceof Expr.Member step$1) {
                 current = step$1.target();
             } else if (step instanceof Expr.Call step$2) {
-                if (step$2.args().size() >= 2 && !step$2.spread()) {
+                if ((lifted && step$2.args().size() >= 2 && !step$2.spread()) ||
+                        (!analysis.overloadLabels().isEmpty() && (step$2.labels().stream().anyMatch(label -> label != null)))) {
                     callsByArguments.put(step$2.args(), step$2);
                 }
                 current = step$2.target();
@@ -6054,7 +6080,7 @@ import org.axl.compiler.check.Whens;
         while (k < exprs.size()) {
             final var e = exprs.get(k);
             final var at = Math.max(line, startLine(e));
-            final var target = (call != null && k < last ? factoryTarget(call, k) : null);
+            final var target = (call != null && !call.spread() && k < last ? factoryTarget(call, k) : null);
             var operand = (k < last && target == null && takesTypeFromTarget(e) ? withArgumentsFirst(at, e) : lifted(at, e));
             final var spread = analysis.spreads().get(e);
             if (spread != null && Lifts.needed(e)) {
@@ -6110,7 +6136,8 @@ import org.axl.compiler.check.Whens;
             }
             codes.add(operand.code());
         }
-        return new Lifted(inlineCall(e, String.join(", ", codes)), true);
+        final var labels = (e instanceof Expr.Call e$2 ? e$2.labels() : (e instanceof Expr.GenericNew e$3 ? e$3.labels() : List.<Expr.@Nullable Label>of()));
+        return new Lifted(inlineCall(e, String.join(", ", labelled(codes, labels))), true);
     }
     private Lifted methodRefFirst(int line, Expr.MethodRef r) {
         final var target = lifted(line, r.target());
@@ -6134,9 +6161,9 @@ import org.axl.compiler.check.Whens;
         }
         throw new IllegalStateException();
     }
-    private String codes(List<Lifted> list) {
+    private String codes(List<Lifted> list, List<Expr.@Nullable Label> labels) {
         final var texts = list.stream().map(Nulls.asGiven(l -> l.code())).toList();
-        return String.join(", ", texts);
+        return String.join(", ", labelled(texts, labels));
     }
     /** `Int.class` is `Integer.class`: the primitive classes are never what a Java API wants. */
     private String classLiteral(Expr.ClassLiteral e) {
@@ -6274,7 +6301,8 @@ import org.axl.compiler.check.Whens;
                     em.line(line, "final var " + temp + " = " + current + ";");
                     current = temp;
                 }
-                final var argsText = (hoisted ? codes(operands(line, stepArgs)) : plainArgs(stepArgs));
+                final var labels = Nulls.<List<org.axl.compiler.ast.Expr.@Nullable Label>>or(Nulls.map(callsByArguments.get(stepArgs), $n1 -> $n1.labels()), () -> List.<Expr.@Nullable Label>of());
+                final var argsText = (hoisted ? codes(operands(line, stepArgs), labels) : plainArgs(stepArgs, labels));
                 if (i == created) {
                     final var path = current + "." + step.name();
                     current = "new " + path + diamond(path, null) + "(" + argsText + ")";
@@ -6288,9 +6316,9 @@ import org.axl.compiler.check.Whens;
         }
         return current;
     }
-    private String plainArgs(List<Expr> args) {
+    private String plainArgs(List<Expr> args, List<Expr.@Nullable Label> labels) {
         final var texts = args.stream().map(Nulls.asGiven(a -> expr(a))).toList();
-        return String.join(", ", texts);
+        return String.join(", ", labelled(texts, labels));
     }
     private boolean isStaticName(Expr e) {
         return e instanceof Expr.Name e$1 && !e$1.name().equals("this") && analysis.staticNames().contains(e$1);
@@ -6819,8 +6847,8 @@ import org.axl.compiler.check.Whens;
         closedParams.set(closedTypeParams(file, options.siblings()));
         final var generator = new Generator(file, analysis, options, valueTypes, propertyTypes, Set.of());
         generator.emitFile();
-        return new GeneratedUnit(sourcePath, Nulls.<String>or(file.packageName(), () -> ""), file.className(), generator.em.text(),
-                lineMap(sourcePath, generator.em), generator.accessorReads, generator.referred, generator.keptComparisons);
+        return generator.labelSites.finish(new GeneratedUnit(sourcePath, Nulls.<String>or(file.packageName(), () -> ""), file.className(), generator.em.text(),
+                lineMap(sourcePath, generator.em), generator.accessorReads, generator.referred, generator.keptComparisons));
     }
     /**
      * Java source in which the values in `probed` are `var` locals of the method
@@ -6838,8 +6866,8 @@ import org.axl.compiler.check.Whens;
         final var generator = new Generator(file, analysis, options, valueTypes, Map.of(), probed);
         generator.emitFile();
         final var name = file.className() + ".axl";
-        return new GeneratedUnit(name, Nulls.<String>or(file.packageName(), () -> ""), file.className(), generator.em.text(),
-                lineMap(name, generator.em));
+        return generator.labelSites.finish(new GeneratedUnit(name, Nulls.<String>or(file.packageName(), () -> ""), file.className(), generator.em.text(),
+                lineMap(name, generator.em)));
     }
     private static LineMap lineMap(String sourcePath, Emitter em) {
         return new LineMap(sourcePath, em.lineNumbers().stream().mapToInt(Integer::intValue).toArray());

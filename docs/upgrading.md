@@ -83,6 +83,13 @@ Java does not change either way.
 
 ### Constructor arguments
 
+If overloads use different names for the same argument position, the
+compiler now checks the labels against the overload selected by Java.
+For example, if the string overload takes `tax` before `net`, change
+`Charge(net = amount, tax = vat, currency = "EUR")` to
+`Charge(tax = vat, net = amount, currency = "EUR")`. Check the values
+before changing their labels. The old call stored the amount as the tax.
+
 When a constructor takes a parameter of type `T`, a call such as `Box<Object>(text)`
 requires a non-null value. This check also runs without NullAway. If `text` may
 be null, use `Box<Object?>` or supply a fallback. A constructor that declares

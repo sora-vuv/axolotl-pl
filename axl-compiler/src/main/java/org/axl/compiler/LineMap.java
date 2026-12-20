@@ -4,8 +4,10 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.axl.compiler.ast.Expr;
 
 /**
  * Maps lines of a generated .java file to lines of its .axl source.
@@ -29,6 +31,18 @@ public final class LineMap {
     }
 
     private LineMap(String source, int[] lines, String javaHash) {
+        this(source, lines, javaHash, Map.of());
+    }
+
+    // Only present in memory. The line map on disk remains version one.
+    final Map<Integer, Expr.Label> labels;
+
+    LineMap withLabels(Map<Integer, Expr.Label> labels) {
+        return new LineMap(source, lines, javaHash, labels);
+    }
+
+    private LineMap(String source, int[] lines, String javaHash, Map<Integer, Expr.Label> labels) {
+        this.labels = Map.copyOf(labels);
         this.source = source;
         this.lines = lines.clone();
         this.javaHash = javaHash;

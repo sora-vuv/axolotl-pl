@@ -195,6 +195,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
     val stableNames: Set<Expr.Name> = Collections.newSetFromMap(IdentityHashMap<Expr.Name, Boolean>())
     val staticNames: Set<Expr.Name> = Collections.newSetFromMap(IdentityHashMap<Expr.Name, Boolean>())
     val fieldNames: Set<Expr.Name> = Collections.newSetFromMap(IdentityHashMap<Expr.Name, Boolean>())
+    val overloadLabels: Set<Expr.Label> = Collections.newSetFromMap(IdentityHashMap<Expr.Label, Boolean>())
     // The `super` of `super.add(x)` that calls a default method, with the supertype it reaches it through.
     val superOwners: IdentityHashMap<Expr.Name, String> = IdentityHashMap<Expr.Name, String>()
     val typeNames: HashSet<String> = HashSet<String>()
@@ -2250,7 +2251,7 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         }
         val build = callees(c)
         if (!build.isEmpty()) {
-            compareLabels(c.name, labels, build |> map { k -> LabelTarget(k.params |> map { p -> p.name }, k.vararg) })
+            compareLabels(c, labels, build |> map { k -> LabelTarget(k.params |> map { p -> p.name }, k.vararg) })
             return
         }
         if (knownToBuild(c)) {
@@ -2276,9 +2277,19 @@ class Checker(val file: SourceFile, val siblings: List<SourceFile>, val classes:
         checkLabels(Expr.Call(e.pos, null, e.type, e.args, false, false, e.labels, List.of()))
     }
 
-    /** One of the functions a call may run takes the labels; otherwise the first label that does not name its parameter is wrong. */
-    private fn compareLabels(name: String, labels: List<Expr.Label?>, targets: List<LabelTarget>) {
+    /** Reject labels that match no candidate now. Leave disagreements between overloads to javac. */
+    private fn compareLabels(call: Expr.Call, labels: List<Expr.Label?>, targets: List<LabelTarget>) {
+        val name = call.name
         if (targets |> anyMatch { t -> labelProblem(labels, t) < 0 }) {
+            // A receiver can also inherit a Java overload that the Axolotl declarations do not list.
+            val receiver = call.target
+            val inherited = if (receiver == null) !isConstructorCall(call) && !currentSupertypes.isEmpty()
+                else if (receiver is Expr.Name) valueTypeOfBuild(receiver) != null else receiver is Expr.Call
+            if (inherited || (targets.size() > 1 && (targets |> anyMatch { t -> labelProblem(labels, t) >= 0 }))) {
+                for (label in labels) {
+                    if (label != null) { overloadLabels.add(label) }
+                }
+            }
             return
         }
         val target = targets.getFirst()
@@ -3682,7 +3693,8 @@ fn check(file: SourceFile, siblings: List<SourceFile>, classes: JavaClasses, dia
     checker.run()
     diagnostics.addAll(checker.diagnostics)
     return Analysis(checker.mutableRefs, checker.implicitIt, checker.stableNames, checker.staticNames,
-        checker.fieldNames, checker.mapResultTypes, checker.superOwners, checker.spreads, checker.tryLambdas, checker.lambdaTypes)
+        checker.fieldNames, checker.mapResultTypes, checker.superOwners, checker.spreads, checker.tryLambdas,
+        checker.lambdaTypes, checker.overloadLabels)
 }
 
 private fn isNullConstant(c: Expr.Cond) -> Boolean {

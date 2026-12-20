@@ -20,8 +20,10 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -48,6 +50,7 @@ import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
 import javax.tools.ToolProvider;
 import org.axl.compiler.GeneratedUnit;
+import org.axl.compiler.LabelSites;
 import org.axl.compiler.LargeStack;
 import org.axl.compiler.Translator;
 
@@ -71,12 +74,22 @@ final class Completions {
     private Completions() {}
 
     /** Completes the units of the results and their .java files in outputDir. */
-    static void add(List<Translator.Result> results, List<Path> classpath, List<Path> sourcepath, Path outputDir)
-            throws IOException {
+    static void add(List<Translation.Input> inputs, List<Translator.Result> results,
+                    List<Path> classpath, List<Path> sourcepath, Path outputDir, List<Path> labelRoots) throws IOException {
+        analyze(inputs, results, classpath, sourcepath, outputDir, false);
+        // The types of completed record accessors can change overload resolution.
+        List<Path> labelSources = new ArrayList<>(sourcepath);
+        labelSources.addAll(labelRoots);
+        analyze(inputs, results, classpath, labelSources, outputDir, true);
+    }
+
+    private static void analyze(List<Translation.Input> inputs, List<Translator.Result> results, List<Path> classpath,
+                                List<Path> sourcepath, Path outputDir, boolean labels) throws IOException {
         Map<Path, Integer> files = new HashMap<>();
         for (int i = 0; i < results.size(); i++) {
             GeneratedUnit unit = results.get(i).unit();
-            if (unit != null && !results.get(i).draft() && !(unit.accessorReads().isEmpty() && unit.referred().isEmpty())) {
+            if (unit != null && !results.get(i).draft() && (labels ? !LabelSites.of(unit).isEmpty()
+                    : !unit.accessorReads().isEmpty() || !unit.referred().isEmpty())) {
                 files.put(outputDir.resolve(unit.javaPath()).toAbsolutePath().normalize(), i);
             }
         }
@@ -92,6 +105,9 @@ final class Completions {
             List<String> options = new ArrayList<>(List.of("-proc:none", "-implicit:none", "--should-stop=ifError=FLOW",
                     "-classpath", join(entries)));
             options.addAll(List.of("-sourcepath", join(sourcepath)));
+            if (labels) {
+                options.addAll(List.of("-Xprefer:source", "-Xmaxerrs", "0"));
+            }
             var sources = fileManager.getJavaFileObjectsFromPaths(files.keySet());
             JavacTask task = (JavacTask) compiler.getTask(null, fileManager, errors, options, null, sources);
             Iterable<? extends CompilationUnitTree> units = task.parse();
@@ -108,6 +124,7 @@ final class Completions {
                 return;
             }
             Trees trees = Trees.instance(task);
+            List<GeneratedUnit> rejected = new ArrayList<>();
             for (CompilationUnitTree tree : units) {
                 Integer index = files.get(Path.of(tree.getSourceFile().toUri()).toAbsolutePath().normalize());
                 if (index == null) {
@@ -115,6 +132,22 @@ final class Completions {
                 }
                 Translator.Result result = results.get(index);
                 GeneratedUnit unit = result.unit();
+                if (labels) {
+                    var diagnostics = new ArrayList<>(result.diagnostics());
+                    var display = inputs.get(index).displayPath();
+                    var failures = errors.getDiagnostics().stream()
+                            .filter(d -> d.getKind() == Diagnostic.Kind.ERROR && tree.getSourceFile().equals(d.getSource()))
+                            .map(Diagnostic::getPosition).collect(Collectors.toCollection(java.util.TreeSet::new));
+                    var check = new ArgumentLabels(trees, tree, LabelSites.of(unit), display, diagnostics, failures);
+                    LargeStack.call(() -> check.scan(tree, null), () -> null);
+                    if (diagnostics.size() > result.diagnostics().size()) {
+                        diagnostics.sort(Comparator.comparingInt(org.axl.compiler.AxlDiagnostic::line)
+                                .thenComparingInt(org.axl.compiler.AxlDiagnostic::column));
+                        rejected.add(unit);
+                        results.set(index, new Translator.Result(null, diagnostics, false));
+                    }
+                    continue;
+                }
                 // What to insert, by position.
                 TreeMap<Long, String> inserts = new TreeMap<>();
                 accessorEnds(trees, task.getElements(), tree, unit.accessorReads()).forEach(end -> inserts.put(end, "()"));
@@ -126,9 +159,14 @@ final class Completions {
                 for (var insert : inserts.descendingMap().entrySet()) {
                     java.insert((int) (long) insert.getKey(), insert.getValue());
                 }
-                GeneratedUnit completed = unit.withJavaSource(java.toString());
+                GeneratedUnit completed = LabelSites.complete(unit, java.toString(), inserts);
                 completed.writeTo(outputDir);
                 results.set(index, new Translator.Result(completed, result.diagnostics(), result.draft()));
+            }
+            // Other units can still need a rejected file's source and line map until the last check.
+            for (var unit : rejected) {
+                Files.deleteIfExists(outputDir.resolve(unit.javaPath()));
+                Files.deleteIfExists(outputDir.resolve(unit.mapPath()));
             }
         }
     }

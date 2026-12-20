@@ -1,0 +1,9 @@
+package app
+import model.Fee
+
+fn main() {
+    val label = "😀"
+    val e: Fee = Fee(tax = 30, cents = 90, currency = "EUR")
+    println(e.reprice(tax = 30, cents = 90, currency = label))
+    println(Fee(cents = 90, tax = 30, currency = label))
+}

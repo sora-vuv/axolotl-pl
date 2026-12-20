@@ -1,0 +1,8 @@
+package model
+import java.util.Currency
+
+data class Fee(val cents: Int, val tax: Int, val currency: String) {
+    constructor(tax: Int, cents: Int, currency: Currency) = this(cents, tax, currency.getCurrencyCode())
+    fn reprice(tax: Int, cents: Int, currency: Currency) -> Fee = Fee(cents, tax, currency.getCurrencyCode())
+    fn reprice(cents: Int, tax: Int, currency: String) -> Fee = Fee(cents, tax, currency)
+}

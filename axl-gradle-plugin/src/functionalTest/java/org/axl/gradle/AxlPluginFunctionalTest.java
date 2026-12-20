@@ -375,6 +375,44 @@ class AxlPluginFunctionalTest {
     }
 
     @Test
+    void checksOverloadLabelsAgainstMainFromTestsAndAnotherProject() throws IOException {
+        Path prices = project.resolve("core/src/main/axl/core/Prices.axl");
+        Files.writeString(prices, """
+                package core
+
+                fn price(tax: Int, net: Int, region: String) -> Int = net + tax + region.length()
+                fn price(net: Int, tax: Int, region: Int) -> Int = net + tax + region
+                """);
+        String call = """
+                import fn core.Prices.price
+
+                fn total() -> Int = price(tax = 20, net = 100, region = "EU")
+                """;
+        Files.writeString(project.resolve("core/src/test/axl/core/Invoice.axl"), "package core\n" + call);
+        Files.writeString(project.resolve("app/src/main/axl/app/Order.axl"), "package app\n" + call);
+        String[] args = {":core:generateTestAxl", ":app:generateAxl", "--continue", "--configuration-cache"};
+        gradle(args).build();
+        BuildResult unchanged = gradle(args).build();
+        assertEquals(TaskOutcome.UP_TO_DATE, unchanged.task(":core:generateTestAxl").getOutcome());
+        assertEquals(TaskOutcome.UP_TO_DATE, unchanged.task(":app:generateAxl").getOutcome());
+
+        // Neither the method descriptors nor the calls change. Another overload still accepts the labels.
+        Files.writeString(prices, """
+                package core
+
+                fn price(net: Int, tax: Int, region: String) -> Int = net + tax + region.length()
+                fn price(tax: Int, net: Int, region: Int) -> Int = net + tax + region
+                """);
+        BuildResult failed = gradle(args).buildAndFail();
+        for (String name : List.of("Invoice.axl", "Order.axl")) {
+            assertTrue(failed.getOutput().lines().anyMatch(line -> line.contains(name + ":4:")
+                    && line.contains("[AXL001]") && line.contains("`net`") && line.contains("`tax`")), failed.getOutput());
+        }
+        assertFalse(Files.exists(project.resolve("core/build/generated/axl/test/core/Invoice.java")));
+        assertFalse(Files.exists(project.resolve("app/build/generated/axl/main/app/Order.java")));
+    }
+
+    @Test
     void aNewConstantOfAnEnumOnTheClasspathTranslatesAgain() throws IOException {
         Path color = project.resolve("core/src/main/java/core/Color.java");
         Files.writeString(color, "package core;\n\npublic enum Color { RED, GREEN }\n");

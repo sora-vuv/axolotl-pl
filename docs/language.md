@@ -148,6 +148,14 @@ parameters, with no reordering, skipping or defaults, and may be left out on any
 against the functions, constructors, withers and methods declared in `.axl` files of the build; a label on a call
 of a Java method or constructor is an error. Enum constants, `this(...)`, superclass arguments and pipe stages take none.
 
+Labels do not select an overload. Java chooses by the argument types. If two
+Axolotl declarations take the same number of arguments and name their
+parameters differently, use the names of the declaration that will run.
+For example, given `charge(tax: Int, net: Int, currency: String)` and
+`charge(net: Int, tax: Int, currency: Currency)`, a string currency calls
+the first function. Write `charge(tax = 20, net = 100, currency = "EUR")`.
+Swapping just the labels would send 20 to `tax` all the same and is an error.
+
 The last parameter may take any number of values, `vararg` (see [Varargs and spread](#varargs-and-spread)).
 
 ## Values and types

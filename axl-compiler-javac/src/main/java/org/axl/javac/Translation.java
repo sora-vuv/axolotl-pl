@@ -168,13 +168,21 @@ public final class Translation {
                                               List<Path> javaRoots, Path outputDir, boolean strictNull, List<String> trusted,
                                               Function<Input, SourceParser.Result> parser, JavacClasses classes)
             throws IOException {
+        return run(inputs, context, options, classpath, javaRoots, outputDir, strictNull, trusted, parser, classes, List.of());
+    }
+
+    /** labelRoots: Java generated for other source sets, consulted only to check labels on overloads. */
+    public static List<Translator.Result> run(List<Input> inputs, List<Input> context, Options options, List<Path> classpath,
+                                              List<Path> javaRoots, Path outputDir, boolean strictNull, List<String> trusted,
+                                              Function<Input, SourceParser.Result> parser, JavacClasses classes, List<Path> labelRoots)
+            throws IOException {
         try (classes) {
             if (inputs.isEmpty()) {
                 return List.of();
             }
             List<Translator.Result> results = translate(inputs, context, options.withClasses(classes), classpath, javaRoots,
                     outputDir, strictNull, trusted, parser);
-            Completions.add(results, classpath, sourcepath(outputDir, javaRoots), outputDir);
+            Completions.add(inputs, results, classpath, sourcepath(outputDir, javaRoots), outputDir, labelRoots);
             return results;
         }
     }

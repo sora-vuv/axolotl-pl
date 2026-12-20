@@ -1,0 +1,41 @@
+package app
+
+import java.util.Currency
+
+data class Charge(val tax: Int, val net: Int, val currency: String) {
+    constructor(net: Int, tax: Int, currency: Currency) = this(tax, net, currency.getCurrencyCode())
+    fn convert(tax: Int, net: Int, currency: String) -> Charge = Charge(tax, net, currency)
+    fn convert(net: Int, tax: Int, currency: Currency) -> Charge = Charge(tax, net, currency.getCurrencyCode())
+}
+
+fn charge(tax: Int, net: Int, currency: String) -> Charge = Charge(tax, net, currency)
+fn charge(net: Int, tax: Int, currency: Currency) -> Charge = Charge(tax, net, currency.getCurrencyCode())
+
+fn convert(row: Import.Row) -> Charge {
+    val actual = Currency.getInstance(row.currency)
+    val a = Charge(net = row.subtotal, tax = row.vat, currency = row.currency)
+    val b = Charge(tax = row.vat, net = row.subtotal, currency = actual)
+    val c = Charge(row.vat, row.subtotal, row.currency)
+    val d = Charge(row.subtotal, row.vat, actual)
+    val e = Charge(row.vat, row.subtotal, currency = row.currency)
+    val f = Charge(net = row.subtotal, row.vat, actual)
+    println(a)
+    println(b)
+    println(c)
+    println(d)
+    println(e)
+    println(f)
+    println(a.withNet(net = a.net - 5))
+    println(a.convert(net = row.subtotal, tax = row.vat, currency = row.currency))
+    println(a.convert(tax = row.vat, net = row.subtotal, currency = actual))
+    println(charge(net = row.subtotal, tax = row.vat, currency = row.currency))
+    println(charge(tax = row.vat, net = row.subtotal, currency = actual))
+    println(parts(1, count = 2))
+    println(parts(weights = "a", 3))
+    return a
+}
+
+fn main() { Import.audit() }
+
+fn parts(vararg weights: Int) -> Int = weights.size()
+fn parts(route: String, count: Int) -> Int = route.length() + count

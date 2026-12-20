@@ -24,6 +24,7 @@ import org.axl.compiler.ast.TypeRef;
  * tryLambdas: lambdas that return a `Result` and have a `try` in them, which returns the `Err` from the lambda.
  * lambdaTypes: the types of the parameters of lambdas, by position, that the Axolotl function, method or constructor they
  * are passed to, or the type they are stored as, tells; null for a parameter that is written or not known.
+ * overloadLabels: labels that depend on overload resolution, including calls that may inherit a Java method.
  */
 @NullMarked public record Analysis(
         Set<Expr.Name> mutableRefs,
@@ -35,7 +36,8 @@ import org.axl.compiler.ast.TypeRef;
         Map<Expr.Name, String> superOwners,
         Map<Expr, String> spreads,
         Set<Expr.Lambda> tryLambdas,
-        Map<Expr.Lambda, List<@Nullable TypeRef>> lambdaTypes) {
+        Map<Expr.Lambda, List<@Nullable TypeRef>> lambdaTypes,
+        Set<Expr.Label> overloadLabels) {
     /** Creates the record, checking the values of its fields. */
     public Analysis {
         Nulls.elements(mutableRefs, "mutableRefs");
@@ -48,6 +50,13 @@ import org.axl.compiler.ast.TypeRef;
         Nulls.entries(spreads, "spreads", true, true);
         Nulls.elements(tryLambdas, "tryLambdas");
         Nulls.entries(lambdaTypes, "lambdaTypes", true, true);
+        Nulls.elements(overloadLabels, "overloadLabels");
+    }
+    public Analysis(Set<Expr.Name> mutableRefs, Set<Expr.Lambda> implicitIt, Set<Expr.Name> stableNames,
+            Set<Expr.Name> staticNames, Set<Expr.Name> fieldNames, Map<Expr.Stage, TypeRef> mapResultTypes,
+            Map<Expr.Name, String> superOwners, Map<Expr, String> spreads, Set<Expr.Lambda> tryLambdas,
+            Map<Expr.Lambda, List<@Nullable TypeRef>> lambdaTypes) {
+        this(Nulls.param(mutableRefs, "mutableRefs"), Nulls.param(implicitIt, "implicitIt"), Nulls.param(stableNames, "stableNames"), Nulls.param(staticNames, "staticNames"), Nulls.param(fieldNames, "fieldNames"), Nulls.param(mapResultTypes, "mapResultTypes"), Nulls.param(superOwners, "superOwners"), Nulls.param(spreads, "spreads"), Nulls.param(tryLambdas, "tryLambdas"), Nulls.param(lambdaTypes, "lambdaTypes"), Set.of());
     }
     /**
      * Returns a copy with {@code mutableRefs} set to the given value.
@@ -56,7 +65,7 @@ import org.axl.compiler.ast.TypeRef;
      * @return the copy
      */
     public Analysis withMutableRefs(Set<Expr.Name> mutableRefs) {
-        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes);
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes, overloadLabels);
     }
     /**
      * Returns a copy with {@code implicitIt} set to the given value.
@@ -65,7 +74,7 @@ import org.axl.compiler.ast.TypeRef;
      * @return the copy
      */
     public Analysis withImplicitIt(Set<Expr.Lambda> implicitIt) {
-        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes);
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes, overloadLabels);
     }
     /**
      * Returns a copy with {@code stableNames} set to the given value.
@@ -74,7 +83,7 @@ import org.axl.compiler.ast.TypeRef;
      * @return the copy
      */
     public Analysis withStableNames(Set<Expr.Name> stableNames) {
-        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes);
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes, overloadLabels);
     }
     /**
      * Returns a copy with {@code staticNames} set to the given value.
@@ -83,7 +92,7 @@ import org.axl.compiler.ast.TypeRef;
      * @return the copy
      */
     public Analysis withStaticNames(Set<Expr.Name> staticNames) {
-        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes);
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes, overloadLabels);
     }
     /**
      * Returns a copy with {@code fieldNames} set to the given value.
@@ -92,7 +101,7 @@ import org.axl.compiler.ast.TypeRef;
      * @return the copy
      */
     public Analysis withFieldNames(Set<Expr.Name> fieldNames) {
-        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes);
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes, overloadLabels);
     }
     /**
      * Returns a copy with {@code mapResultTypes} set to the given value.
@@ -101,7 +110,7 @@ import org.axl.compiler.ast.TypeRef;
      * @return the copy
      */
     public Analysis withMapResultTypes(Map<Expr.Stage, TypeRef> mapResultTypes) {
-        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes);
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes, overloadLabels);
     }
     /**
      * Returns a copy with {@code superOwners} set to the given value.
@@ -110,7 +119,7 @@ import org.axl.compiler.ast.TypeRef;
      * @return the copy
      */
     public Analysis withSuperOwners(Map<Expr.Name, String> superOwners) {
-        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes);
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes, overloadLabels);
     }
     /**
      * Returns a copy with {@code spreads} set to the given value.
@@ -119,7 +128,7 @@ import org.axl.compiler.ast.TypeRef;
      * @return the copy
      */
     public Analysis withSpreads(Map<Expr, String> spreads) {
-        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes);
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes, overloadLabels);
     }
     /**
      * Returns a copy with {@code tryLambdas} set to the given value.
@@ -128,7 +137,7 @@ import org.axl.compiler.ast.TypeRef;
      * @return the copy
      */
     public Analysis withTryLambdas(Set<Expr.Lambda> tryLambdas) {
-        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes);
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes, overloadLabels);
     }
     /**
      * Returns a copy with {@code lambdaTypes} set to the given value.
@@ -137,6 +146,15 @@ import org.axl.compiler.ast.TypeRef;
      * @return the copy
      */
     public Analysis withLambdaTypes(Map<Expr.Lambda, List<@Nullable TypeRef>> lambdaTypes) {
-        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes);
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes, overloadLabels);
+    }
+    /**
+     * Returns a copy with {@code overloadLabels} set to the given value.
+     *
+     * @param overloadLabels the new value
+     * @return the copy
+     */
+    public Analysis withOverloadLabels(Set<Expr.Label> overloadLabels) {
+        return new Analysis(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads, tryLambdas, lambdaTypes, overloadLabels);
     }
 }

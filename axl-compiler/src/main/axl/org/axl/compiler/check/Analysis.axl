@@ -23,6 +23,7 @@ import org.axl.compiler.ast.TypeRef
  * tryLambdas: lambdas that return a `Result` and have a `try` in them, which returns the `Err` from the lambda.
  * lambdaTypes: the types of the parameters of lambdas, by position, that the Axolotl function, method or constructor they
  * are passed to, or the type they are stored as, tells; null for a parameter that is written or not known.
+ * overloadLabels: labels that depend on overload resolution, including calls that may inherit a Java method.
  */
 data class Analysis(
     val mutableRefs: Set<Expr.Name>,
@@ -34,5 +35,13 @@ data class Analysis(
     val superOwners: Map<Expr.Name, String>,
     val spreads: Map<Expr, String>,
     val tryLambdas: Set<Expr.Lambda>,
-    val lambdaTypes: Map<Expr.Lambda, List<TypeRef?>>
-)
+    val lambdaTypes: Map<Expr.Lambda, List<TypeRef?>>,
+    val overloadLabels: Set<Expr.Label>
+) {
+    constructor(mutableRefs: Set<Expr.Name>, implicitIt: Set<Expr.Lambda>, stableNames: Set<Expr.Name>,
+                staticNames: Set<Expr.Name>, fieldNames: Set<Expr.Name>, mapResultTypes: Map<Expr.Stage, TypeRef>,
+                superOwners: Map<Expr.Name, String>, spreads: Map<Expr, String>, tryLambdas: Set<Expr.Lambda>,
+                lambdaTypes: Map<Expr.Lambda, List<TypeRef?>>) =
+        this(mutableRefs, implicitIt, stableNames, staticNames, fieldNames, mapResultTypes, superOwners, spreads,
+            tryLambdas, lambdaTypes, Set.of())
+}

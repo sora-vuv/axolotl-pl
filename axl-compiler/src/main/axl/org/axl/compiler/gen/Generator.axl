@@ -21,6 +21,7 @@ import org.axl.compiler.JavaClasses.ClassShape
 import org.axl.compiler.JavaClasses.Signature
 import org.axl.compiler.JavaClasses.TypeTerm
 import org.axl.compiler.JavaTypes
+import org.axl.compiler.LabelSites
 import org.axl.compiler.LineMap
 import org.axl.compiler.Options
 import org.axl.compiler.ast.Decl
@@ -273,6 +274,7 @@ class Generator(
     val accessorReads: Set<String> = HashSet<String>()
     // The comparisons with `==` and `!=` that stay Java's, with why, for `axl fix` to explain.
     val keptComparisons: ArrayList<GeneratedUnit.Kept> = ArrayList<GeneratedUnit.Kept>()
+    val labelSites: LabelSites = LabelSites()
     // The methods that the code of the package only refers to, which may declare what their bodies throw (see References).
     val referred: Map<String, List<String>> = HashMap<String, List<String>>()
     var components: Set<String>? = null
@@ -3554,7 +3556,7 @@ class Generator(
         is Expr.Call -> callExpr(e, inLambda)
         is Expr.GenericNew -> {
             typeConstructorLambdas(e)
-            genericNew(e, argsCode(e.args, inLambda, e.pos.line))
+            genericNew(e, argsCode(e.args, inLambda, e.pos.line, e.labels))
         }
         is Expr.MethodRef -> heldQualifier(e.target, e.name, exprIn(e.target, inLambda)) + "::" + e.name
         is Expr.ClassLiteral -> classLiteral(e)
@@ -3633,7 +3635,7 @@ class Generator(
         if (target != null && isPath(target) && isTypeName(c.name)) {
             val path = Expr.pathName(target)
             val generic = if (path == null) "" else diamond(path + "." + c.name, c)
-            return "new " + exprIn(target, inLambda) + "." + c.name + generic + "(" + argsCode(c.args, inLambda, c.pos.line) + ")"
+            return "new " + exprIn(target, inLambda) + "." + c.name + generic + "(" + argsCode(c.args, inLambda, c.pos.line, c.labels) + ")"
         }
         if (target != null) {
             if (isStaticName(target) && Expr.pathName(target) == file.className) { recordCallbackTargets(c, c.args) }
@@ -3648,7 +3650,7 @@ class Generator(
         passArraysToConstructor(c)
         val args = widenedArgs(c)
         recordCallbackTargets(c, args)
-        return callCode(c, argsCode(args, inLambda, c.pos.line))
+        return callCode(c, argsCode(args, inLambda, c.pos.line, c.labels))
     }
 
     private fn passArraysToConstructor(c: Expr.Call) {
@@ -4891,7 +4893,10 @@ class Generator(
         return if (known.startsWith("@") || known.startsWith("!")) known.substring(known.lastIndexOf(":") + 1) else known
     }
 
-    private fn flattened(e: Expr) -> Chains.Chain = Chains.flattenReading(e, { m -> readsAccessor(m) })
+    private fn flattened(e: Expr) -> Chains.Chain {
+        if (!analysis.overloadLabels.isEmpty()) { recordCalls(e, false) }
+        return Chains.flattenReading(e, { m -> readsAccessor(m) })
+    }
 
     /**
      * `p.name` of a data class field, of a component of a record of the classpath or of an interface `val`, which Java
@@ -5582,9 +5587,27 @@ class Generator(
         return if (witness == null) name else "<" + witness + ">" + name
     }
 
-    private fn argsCode(args: List<Expr>, inLambda: Boolean, line: Int) -> String {
+    private fn argsCode(args: List<Expr>, inLambda: Boolean, line: Int) -> String =
+        argsCode(args, inLambda, line, callsByArguments.get(args)?.labels ?: List.of<Expr.Label?>())
+
+    private fn argsCode(args: List<Expr>, inLambda: Boolean, line: Int, labels: List<Expr.Label?>) -> String {
         val codes = args |> map { a -> argument(a, inLambda) }
-        return joinedArgs(args, codes, line)
+        return joinedArgs(args, labelled(codes, labels), line)
+    }
+
+    /** Retain a label only if it depends on which overload javac selects. */
+    private fn labelled(codes: List<String>, labels: List<Expr.Label?>) -> List<String> {
+        if (analysis.overloadLabels.isEmpty() || labels.isEmpty()) { return codes }
+        val result = ArrayList<String>(codes)
+        var i = 0
+        while (i < labels.size()) {
+            val label = labels.get(i)
+            if (label != null && analysis.overloadLabels.contains(label)) {
+                result.set(i, labelSites.mark(label) + result.get(i))
+            }
+            i += 1
+        }
+        return result
     }
 
     /** Where a `?.` argument, also on the left of `?:`, cannot be moved into a temporary, Nulls.typed gives it its type. */
@@ -5995,7 +6018,7 @@ class Generator(
         if (!Lifts.needed(e)) {
             return Lifted(expr(e), isPure(e))
         }
-        recordCalls(e)
+        recordCalls(e, true)
         return when (e) {
             is Expr.Try -> Lifted(unwrapTry(line, e), true)
             is Expr.When -> liftedWhen(line, e)
@@ -6005,7 +6028,7 @@ class Generator(
             is Expr.Paren -> liftedParen(line, e)
             is Expr.Call -> liftedCall(line, e)
             is Expr.Member -> chainLifted(line, deconstructed(flattened(e)))
-            is Expr.GenericNew -> Lifted(genericNew(e, codes(operands(line, e.args))), false)
+            is Expr.GenericNew -> Lifted(genericNew(e, codes(operands(line, e.args), e.labels)), false)
             is Expr.MethodRef -> Lifted(heldQualifier(e.target, e.name, lifted(line, e.target).code) + "::" + e.name, false)
             is Expr.ClassLiteral -> Lifted(classLiteral(e), false)
             is Expr.NotNull -> Lifted("java.util.Objects.requireNonNull(" + lifted(line, e.target).code + ")", false)
@@ -6091,7 +6114,7 @@ class Generator(
     private fn liftedCall(line: Int, c: Expr.Call) -> Lifted {
         if (c.target == null) {
             passArraysToConstructor(c)
-            return Lifted(callCode(c, codes(operands(line, c.args))), false)
+            return Lifted(callCode(c, codes(operands(line, c.args), c.labels)), false)
         }
         typeJavaLambdas(c)
         return chainLifted(line, deconstructed(flattened(c)))
@@ -6127,14 +6150,17 @@ class Generator(
     }
 
     /** Keep the original call even for an intermediate step of a chain with a lifted argument. */
-    private fn recordCalls(e: Expr) {
+    private fn recordCalls(e: Expr, lifted: Boolean) {
         var current: Expr? = e
         while (current != null) {
             val step = current
             if (step is Expr.Member) {
                 current = step.target
             } else if (step is Expr.Call) {
-                if (step.args.size() >= 2 && !step.spread) { callsByArguments.put(step.args, step) }
+                if ((lifted && step.args.size() >= 2 && !step.spread) ||
+                        (!analysis.overloadLabels.isEmpty() && (step.labels |> anyMatch { label -> label != null }))) {
+                    callsByArguments.put(step.args, step)
+                }
                 current = step.target
             } else {
                 return
@@ -6203,7 +6229,7 @@ class Generator(
         while (k < exprs.size()) {
             val e = exprs.get(k)
             val at = Math.max(line, startLine(e))
-            val target = if (call != null && k < last) factoryTarget(call, k) else null
+            val target = if (call != null && !call.spread && k < last) factoryTarget(call, k) else null
             var operand = if (k < last && target == null && takesTypeFromTarget(e)) withArgumentsFirst(at, e) else lifted(at, e)
             val spread = analysis.spreads.get(e)
             if (spread != null && Lifts.needed(e)) {
@@ -6259,7 +6285,8 @@ class Generator(
             }
             codes.add(operand.code)
         }
-        return Lifted(inlineCall(e, String.join(", ", codes)), true)
+        val labels = if (e is Expr.Call) e.labels else if (e is Expr.GenericNew) e.labels else List.of<Expr.Label?>()
+        return Lifted(inlineCall(e, String.join(", ", labelled(codes, labels))), true)
     }
 
     private fn methodRefFirst(line: Int, r: Expr.MethodRef) -> Lifted {
@@ -6287,9 +6314,9 @@ class Generator(
         throw IllegalStateException()
     }
 
-    private fn codes(list: List<Lifted>) -> String {
+    private fn codes(list: List<Lifted>, labels: List<Expr.Label?>) -> String {
         val texts = list |> map { l -> l.code }
-        return String.join(", ", texts)
+        return String.join(", ", labelled(texts, labels))
     }
 
     /** `Int.class` is `Integer.class`: the primitive classes are never what a Java API wants. */
@@ -6415,7 +6442,8 @@ class Generator(
                     em.line(line, "final var " + temp + " = " + current + ";")
                     current = temp
                 }
-                val argsText = if (hoisted) codes(operands(line, stepArgs)) else plainArgs(stepArgs)
+                val labels = callsByArguments.get(stepArgs)?.labels ?: List.of<Expr.Label?>()
+                val argsText = if (hoisted) codes(operands(line, stepArgs), labels) else plainArgs(stepArgs, labels)
                 if (i == created) {
                     val path = current + "." + step.name
                     current = "new " + path + diamond(path, null) + "(" + argsText + ")"
@@ -6430,9 +6458,9 @@ class Generator(
         return current
     }
 
-    private fn plainArgs(args: List<Expr>) -> String {
+    private fn plainArgs(args: List<Expr>, labels: List<Expr.Label?>) -> String {
         val texts = args |> map { a -> expr(a) }
-        return String.join(", ", texts)
+        return String.join(", ", labelled(texts, labels))
     }
 
     private fn isStaticName(e: Expr) -> Boolean = e is Expr.Name && e.name != "this" && analysis.staticNames.contains(e)
@@ -6882,8 +6910,8 @@ fn generate(sourcePath: String, file: SourceFile, analysis: Analysis, options: O
     closedParams.set(closedTypeParams(file, options.siblings))
     val generator = Generator(file, analysis, options, valueTypes, propertyTypes, Set.of())
     generator.emitFile()
-    return GeneratedUnit(sourcePath, file.packageName ?: "", file.className, generator.em.text(),
-        lineMap(sourcePath, generator.em), generator.accessorReads, generator.referred, generator.keptComparisons)
+    return generator.labelSites.finish(GeneratedUnit(sourcePath, file.packageName ?: "", file.className, generator.em.text(),
+        lineMap(sourcePath, generator.em), generator.accessorReads, generator.referred, generator.keptComparisons))
 }
 
 /**
@@ -6897,8 +6925,8 @@ fn probe(file: SourceFile, analysis: Analysis, options: Options, valueTypes: Map
     val generator = Generator(file, analysis, options, valueTypes, Map.of(), probed)
     generator.emitFile()
     val name = file.className + ".axl"
-    return GeneratedUnit(name, file.packageName ?: "", file.className, generator.em.text(),
-        lineMap(name, generator.em))
+    return generator.labelSites.finish(GeneratedUnit(name, file.packageName ?: "", file.className, generator.em.text(),
+        lineMap(name, generator.em)))
 }
 
 private fn lineMap(sourcePath: String, em: Emitter) -> LineMap =

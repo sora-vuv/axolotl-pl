@@ -123,6 +123,12 @@ public class AxlPlugin implements Plugin<Project> {
                     // Only .axl files, as of the sources: a backup such as `Shapes.axl.orig` is no source.
                     task.getContextSources().from(project.provider(() -> project.files(LspSources.of(project, sourceSet).dependencyAxl)
                             .getAsFileTree().matching(files -> files.include("**/*.axl"))));
+                    // The compile classpath already builds these dependencies. Their Java and maps tell
+                    // javac which parameter names belong to the selected Axolotl overload.
+                    task.getContextJavaDirs().from(project.provider(() ->
+                            LspSources.of(project, sourceSet).dependencyGenerated.values().stream().distinct().toList()));
+                    task.getContextJava().from(task.getContextJavaDirs().getAsFileTree()
+                            .matching(files -> files.include("**/*.java", "**/*.axlmap")));
                     task.getInlineElvis().set(axl.getInlineElvis());
                     task.getParamChecks().set(axl.getParamChecks());
                     task.getAllOpen().set(axl.getAllOpen());

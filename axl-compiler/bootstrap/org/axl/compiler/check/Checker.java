@@ -41,6 +41,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
     public final Set<Expr.Name> stableNames;
     public final Set<Expr.Name> staticNames;
     public final Set<Expr.Name> fieldNames;
+    public final Set<Expr.Label> overloadLabels;
     public final IdentityHashMap<Expr.Name, String> superOwners;
     public final HashSet<String> typeNames;
     public final IdentityHashMap<Expr.When, Boolean> whenResults;
@@ -101,6 +102,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         this.stableNames = Collections.newSetFromMap(new IdentityHashMap<Expr.Name, Boolean>());
         this.staticNames = Collections.newSetFromMap(new IdentityHashMap<Expr.Name, Boolean>());
         this.fieldNames = Collections.newSetFromMap(new IdentityHashMap<Expr.Name, Boolean>());
+        this.overloadLabels = Collections.newSetFromMap(new IdentityHashMap<Expr.Label, Boolean>());
         this.superOwners = new IdentityHashMap<Expr.Name, String>();
         this.typeNames = new HashSet<String>();
         this.whenResults = new IdentityHashMap<Expr.When, Boolean>();
@@ -2175,7 +2177,7 @@ import static org.axl.compiler.check.Implementations.erasedName;
         }
         final var build = callees(c);
         if (!build.isEmpty()) {
-            compareLabels(c.name(), labels, build.stream().map(Nulls.nonNull(k -> new LabelTarget(Nulls.stream(k.params()).map(Nulls.nonNull(p -> p.name())).toList(), k.vararg()))).toList());
+            compareLabels(c, labels, build.stream().map(Nulls.nonNull(k -> new LabelTarget(Nulls.stream(k.params()).map(Nulls.nonNull(p -> p.name())).toList(), k.vararg()))).toList());
             return;
         }
         if (knownToBuild(c)) {
@@ -2205,9 +2207,20 @@ import static org.axl.compiler.check.Implementations.erasedName;
     private void newLabels(Expr.GenericNew e) {
         checkLabels(new Expr.Call(e.pos(), null, e.type(), e.args(), false, false, e.labels(), List.of()));
     }
-    /** One of the functions a call may run takes the labels; otherwise the first label that does not name its parameter is wrong. */
-    private void compareLabels(String name, List<Expr.@Nullable Label> labels, List<LabelTarget> targets) {
+    /** Reject labels that match no candidate now. Leave disagreements between overloads to javac. */
+    private void compareLabels(Expr.Call call, List<Expr.@Nullable Label> labels, List<LabelTarget> targets) {
+        final var name = call.name();
         if (targets.stream().anyMatch(t -> labelProblem(labels, t) < 0)) {
+            final var receiver = call.target();
+            final var inherited = (receiver == null ? !isConstructorCall(call) && !currentSupertypes.isEmpty() :
+                    (receiver instanceof Expr.Name receiver$1 ? valueTypeOfBuild(receiver$1) != null : receiver instanceof Expr.Call receiver$2));
+            if (inherited || (targets.size() > 1 && (targets.stream().anyMatch(t -> labelProblem(labels, t) >= 0)))) {
+                for (final var label : labels) {
+                    if (label != null) {
+                        overloadLabels.add(label);
+                    }
+                }
+            }
             return;
         }
         final var target = targets.getFirst();
@@ -3756,7 +3769,8 @@ import static org.axl.compiler.check.Implementations.erasedName;
         checker.run();
         diagnostics.addAll(checker.diagnostics);
         return new Analysis(checker.mutableRefs, checker.implicitIt, checker.stableNames, checker.staticNames,
-                checker.fieldNames, checker.mapResultTypes, checker.superOwners, checker.spreads, checker.tryLambdas, checker.lambdaTypes);
+                checker.fieldNames, checker.mapResultTypes, checker.superOwners, checker.spreads, checker.tryLambdas,
+                checker.lambdaTypes, checker.overloadLabels);
     }
     private static boolean isNullConstant(Expr.Cond c) {
         final var constant = c.constant();

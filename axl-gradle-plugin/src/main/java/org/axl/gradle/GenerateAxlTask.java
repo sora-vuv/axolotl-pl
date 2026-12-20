@@ -44,6 +44,7 @@ import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.IgnoreEmptyDirectories;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFiles;
+import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
@@ -72,6 +73,17 @@ public abstract class GenerateAxlTask extends DefaultTask {
     @PathSensitive(PathSensitivity.RELATIVE)
     @IgnoreEmptyDirectories
     public abstract ConfigurableFileCollection getContextSources();
+
+    /** Generated roots of dependencies only. Their files are tracked by getContextJava(). */
+    @Internal
+    public abstract ConfigurableFileCollection getContextJavaDirs();
+
+    /** Exclude the classpath cache, which contains absolute paths and is private to the producing task. */
+    @Incremental
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    @IgnoreEmptyDirectories
+    public abstract ConfigurableFileCollection getContextJava();
 
     @Input
     public abstract Property<Boolean> getInlineElvis();
@@ -158,6 +170,11 @@ public abstract class GenerateAxlTask extends DefaultTask {
                 contextChanged = true;
             }
         }
+        // Only calls with labels need the generated declarations. The ordinary context above
+        // already handles changes to the source packages.
+        if (changes.getFileChanges(getContextJava()).iterator().hasNext()) {
+            contextChanged = true;
+        }
         List<Translation.Input> sources = readSources(getSources());
         Map<Translation.Input, SourceFile> parsed = parseAll(sources);
         for (Translation.Input source : sources) {
@@ -224,7 +241,8 @@ public abstract class GenerateAxlTask extends DefaultTask {
         List<Path> classpath = getClasspath().getFiles().stream().map(File::toPath).toList();
         List<Path> javaRoots = getJavaSourceDirs().getFiles().stream().map(File::toPath).toList();
         for (Translator.Result result : Translation.run(inputs, context, options, classpath, javaRoots, out,
-                getStrictNull().get(), getTrustedPackages().get(), ParsedSources::parse, KeptClasses.of(out, classpath, javaRoots))) {
+                getStrictNull().get(), getTrustedPackages().get(), ParsedSources::parse, KeptClasses.of(out, classpath, javaRoots),
+                getContextJavaDirs().getFiles().stream().map(File::toPath).toList())) {
             diagnostics.addAll(result.diagnostics());
             if (result.unit() != null) {
                 markLineMap(out, result.unit());

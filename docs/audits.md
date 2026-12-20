@@ -7236,3 +7236,38 @@ The separate full check at round 204 (`64fe7ada`) finished
 with 5,994 Gradle tests passed, 76 skipped in the ports
 and no failures. Maven passed 27 tests, 14 Invoker builds
 and the project generated from the archetype.
+
+## Round 207: argument labels on overloaded calls
+
+A Java record held a subtotal of 100 and tax of 20. The
+caller used the argument names of another constructor.
+After a discount of 5, the net amount came out as 15.
+The compiler now checks the names against the constructor
+javac selected and points to the first wrong label with
+AXL001. With the values in the right order, the result
+was 95.
+
+Only calls that need overload resolution or can inherit an
+overload require this extra check. The argument positions
+are tracked in memory through record accessor completion.
+The check needs source for the selected declaration. It
+skips inherited methods available only as class files.
+
+Claude Code was unavailable. A direct Astra review raised
+two cases where javac could see a different declaration.
+An Axolotl interface example already failed with AXL017,
+but the Java superclass example reproduced the bug on
+both an implicit and an explicit receiver. Both now give
+AXL001. Gradle supplies generated sources for main code
+used in tests and for dependencies on other projects.
+Astra approved the second revision and recommended
+documenting the limit for binary dependencies.
+
+All 71 selected conformance cases and 149 compiler tests
+passed. The bootstrap matched. A Gradle TestKit case
+checked both source paths, including parameter renames
+that preserved the Java signatures. The CLI rejected both
+bad builds on the same working tree and left no stale
+Java or line map for the caller. The two correct builds
+produced byte-identical Java and line maps. The strict
+documentation build passed.

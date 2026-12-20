@@ -384,6 +384,8 @@ Everything after the 0.1.0 release of 2026-10-17, which has the `axl` zip and th
 
 ## Unreleased
 
+- [Argument labels](docs/upgrading.md#constructor-arguments) can now give AXL001 when they match a different overload from the one selected by Java. A call could previously put a subtotal and its tax in the wrong fields without a warning.
+
 - [Null checks for JDK factories](docs/null-safety.md#jdk-methods-that-throw-on-null) now catch nullable inputs to `Optional::of` and immutable collection factories in callbacks. When the mapper returns null, `Optional.map` allows a non-null fallback such as `.orElse("anonymous")`. Custom `ofNullable` methods can still store null.
 
 - A choice between two `List<Task>` values can now supply the element type for a second [`if` expression](docs/language.md#if-as-a-value-and-throw) with `List.of()`. Returning that list or reading a task in a loop could previously fail with AXL100.
