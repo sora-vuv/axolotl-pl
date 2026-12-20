@@ -21,12 +21,12 @@ import org.axl.compiler.check.TypeInference
  * A private function or method that the code only refers to, as `Main::mapAuthor` or `this::mapRow`, where Java
  * interfaces whose method declares checked exceptions are expected, such as Spring's `RowMapper`, declares them in
  * Java: javac then checks each reference against its interface, as it checks the lambda that would stand there.
- * A function that is also called declares nothing, since Axolotl code cannot pass the exceptions on. targets are the
- * functions whose references are followed.
+ * A function that is also called declares nothing, since Axolotl code cannot pass the exceptions on.
+ * The files of a package share the same index of functions whose references are followed.
  */
-class References(val file: SourceFile, val classes: JavaClasses, val targets: List<Decl.Function>) {
+class References(val file: SourceFile, val classes: JavaClasses, val byName: Map<String, List<Decl.Function>>) {
 
-    // The names called anywhere in the file, and the names referred to where the interface is not known.
+    // The names a call may reach, and the names referred to where the interface is not known.
     val called: HashSet<String> = HashSet<String>()
     val unknown: HashSet<String> = HashSet<String>()
     // The names referred to with `::`.
@@ -48,11 +48,12 @@ class References(val file: SourceFile, val classes: JavaClasses, val targets: Li
             }
         }
         val topLevel = HashMap<String, TypeRef>(types)
+        val signatures = HashSet<String>()
         for (d in file.decls) {
             types = HashMap<String, TypeRef>(topLevel)
             when (d) {
                 is Decl.Value -> visit(d.init, slotOf(d.type))
-                is Decl.Function -> function(d)
+                is Decl.Function -> function(d, signatures)
                 is Decl.ClassDecl -> {
                     for (p in d.parameters) {
                         member(p)
@@ -81,6 +82,10 @@ class References(val file: SourceFile, val classes: JavaClasses, val targets: Li
                 is Decl.DataClass -> {
                     params(d.fields)
                     val members = HashMap<String, TypeRef>(types)
+                    val init = d.init
+                    if (init != null) {
+                        statement(init)
+                    }
                     for (k in d.constructors) {
                         types = HashMap<String, TypeRef>(members)
                         params(k.params)
@@ -140,13 +145,19 @@ class References(val file: SourceFile, val classes: JavaClasses, val targets: Li
     }
 
     private fn methods(methods: List<Decl.Function>, members: Map<String, TypeRef>) {
+        val signatures = HashSet<String>()
         for (m in methods) {
             types = HashMap<String, TypeRef>(members)
-            function(m)
+            function(m, signatures)
         }
     }
 
-    private fn function(f: Decl.Function) {
+    private fn function(f: Decl.Function, signatures: Set<String>) {
+        // The callback's parameter count cannot tell overloads of the same owner apart, even
+        // when one is private and the other public. Neither can borrow the other's throws clause.
+        if (byName.containsKey(f.name) && !signatures.add(f.name + "/" + f.params.size()) && arityOf(f.name) == f.params.size()) {
+            unknown.add(f.name)
+        }
         params(f.params)
         result = f.returnType
         val exprBody = f.exprBody
@@ -168,7 +179,11 @@ class References(val file: SourceFile, val classes: JavaClasses, val targets: Li
             is Expr.Name -> { }
             is Expr.Member -> visit(e.target, null)
             is Expr.Call -> {
-                called.add(e.name)
+                // input.read() cannot call read(input, row). With no targets, usedNames needs every call.
+                val named = byName.get(e.name)
+                if (byName.isEmpty() || (named != null && (named |> anyMatch { f -> Decl.takes(f, e.args.size()) }))) {
+                    called.add(e.name)
+                }
                 val target = e.target
                 if (target != null) {
                     visit(target, null)
@@ -233,7 +248,8 @@ class References(val file: SourceFile, val classes: JavaClasses, val targets: Li
             is Expr.Pipe -> {
                 visit(e.source, null)
                 for (stage in e.stages) {
-                    called.add(stage.name)
+                    // A stage is built in. Only its arguments and lambda can call a function of the file.
+                    if (byName.isEmpty()) { called.add(stage.name) }
                     visitAll(stage.args)
                     val lambda = stage.lambda
                     if (lambda != null) {
@@ -351,13 +367,10 @@ class References(val file: SourceFile, val classes: JavaClasses, val targets: Li
 
     /** The number of parameters of the target functions and methods of that name, or null when they differ or there is none. */
     private fn arityOf(name: String) -> Int? {
-        val counts = HashSet<Int>()
-        for (f in targets) {
-            if (f.name == name) {
-                counts.add(f.params.size())
-            }
-        }
-        return if (counts.size() == 1) counts.iterator().next() else null
+        val named = byName.get(name)
+        if (named == null) { return null }
+        val count = named.getFirst().params.size()
+        return if (named |> allMatch { f -> f.params.size() == count }) count else null
     }
 
     /**
@@ -473,7 +486,7 @@ private fn privateFunctions(file: SourceFile) -> List<Decl.Function> {
 
 /** The names the file calls or refers to with `::`, which tell the methods of a private type that it uses. */
 fn usedNames(file: SourceFile, classes: JavaClasses) -> Set<String> {
-    val references = References(file, classes, List.of())
+    val references = References(file, classes, Map.of())
     references.visitFile()
     val names = HashSet<String>(references.called)
     names.addAll(references.referred)
@@ -482,10 +495,11 @@ fn usedNames(file: SourceFile, classes: JavaClasses) -> Set<String> {
 
 /** The checked exceptions each private function or method that the file only refers to declares, by name; none for the others. */
 fn referenceThrows(file: SourceFile, classes: JavaClasses) -> Map<String, List<String>> {
-    val references = References(file, classes, privateFunctions(file))
+    val functions = privateFunctions(file)
+    val references = References(file, classes, functions |> groupBy { f -> f.name })
     references.visitFile()
     val result = HashMap<String, List<String>>()
-    for (f in privateFunctions(file)) {
+    for (f in functions) {
         val name = f.name
         val allowed = references.allowed.get(name)
         if (allowed != null && !allowed.isEmpty() && !references.called.contains(name) && !references.unknown.contains(name)) {
@@ -515,11 +529,12 @@ fn packageReferenceThrows(files: List<SourceFile>, classes: JavaClasses) -> Map<
             targets.addAll(functions |> filter { f -> !f.isPrivate })
         }
     }
+    val byName = targets |> groupBy { f -> f.name }
     val called = HashSet<String>()
     val unknown = HashSet<String>()
     val allowed = HashMap<String, List<String>>()
     for (file in files) {
-        val references = References(file, classes, targets)
+        val references = References(file, classes, byName)
         references.visitFile()
         called.addAll(references.called)
         unknown.addAll(references.unknown)

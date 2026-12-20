@@ -218,7 +218,8 @@ final class Completions {
             @Override
             public Void visitMethod(MethodTree method, Void unused) {
                 List<String> allowed = referred.get(method.getName().toString());
-                if (allowed != null && method.getBody() != null) {
+                // Private overloads can share a name with a public callback. Their throws clauses are already set.
+                if (allowed != null && method.getBody() != null && method.getModifiers().getFlags().contains(Modifier.PUBLIC)) {
                     Set<String> thrown = new LinkedHashSet<>();
                     for (var entry : unreported.entrySet()) {
                         if (directlyIn(method, entry.getKey()) && allows(allowed, entry.getValue())) {
@@ -226,7 +227,13 @@ final class Completions {
                         }
                     }
                     if (!thrown.isEmpty()) {
-                        result.put(positions.getStartPosition(unit, method.getBody()), "throws " + String.join(", ", thrown) + " ");
+                        String names = String.join(", ", thrown);
+                        if (method.getThrows().isEmpty()) {
+                            result.put(positions.getStartPosition(unit, method.getBody()), "throws " + names + " ");
+                        } else {
+                            // An explicit @Throws can already have supplied part of the clause.
+                            result.put(positions.getEndPosition(unit, method.getThrows().getLast()), ", " + names);
+                        }
                     }
                 }
                 return super.visitMethod(method, unused);

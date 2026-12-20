@@ -22,26 +22,26 @@ import org.axl.compiler.check.TypeInference;
  * A private function or method that the code only refers to, as `Main::mapAuthor` or `this::mapRow`, where Java
  * interfaces whose method declares checked exceptions are expected, such as Spring's `RowMapper`, declares them in
  * Java: javac then checks each reference against its interface, as it checks the lambda that would stand there.
- * A function that is also called declares nothing, since Axolotl code cannot pass the exceptions on. targets are the
- * functions whose references are followed.
+ * A function that is also called declares nothing, since Axolotl code cannot pass the exceptions on.
+ * The files of a package share the same index of functions whose references are followed.
  */
 @NullMarked public final class References {
     public final SourceFile file;
     public final JavaClasses classes;
-    public final List<Decl.Function> targets;
+    public final Map<String, List<Decl.Function>> byName;
     public final HashSet<String> called;
     public final HashSet<String> unknown;
     public final HashSet<String> referred;
     public final HashMap<String, List<String>> allowed;
     public HashMap<String, TypeRef> types;
     public @Nullable TypeRef result;
-    public References(SourceFile file, JavaClasses classes, List<Decl.Function> targets) {
+    public References(SourceFile file, JavaClasses classes, Map<String, List<Decl.Function>> byName) {
         Nulls.param(file, "file");
         Nulls.param(classes, "classes");
-        Nulls.param(targets, "targets");
+        Nulls.param(byName, "byName");
         this.file = file;
         this.classes = classes;
-        this.targets = targets;
+        this.byName = byName;
         this.called = new HashSet<String>();
         this.unknown = new HashSet<String>();
         this.referred = new HashSet<String>();
@@ -59,6 +59,7 @@ import org.axl.compiler.check.TypeInference;
             }
         }
         final var topLevel = new HashMap<String, TypeRef>(types);
+        final var signatures = new HashSet<String>();
         for (final var d : file.decls()) {
             types = new HashMap<String, TypeRef>(topLevel);
             switch (d) {
@@ -66,7 +67,7 @@ import org.axl.compiler.check.TypeInference;
                     visit(d$2.init(), slotOf(d$2.type()));
                 }
                 case Decl.Function d$3 -> {
-                    function(d$3);
+                    function(d$3, signatures);
                 }
                 case Decl.ClassDecl d$4 -> {
                     for (final var p : d$4.parameters()) {
@@ -96,6 +97,10 @@ import org.axl.compiler.check.TypeInference;
                 case Decl.DataClass d$5 -> {
                     params(d$5.fields());
                     final var members = new HashMap<String, TypeRef>(types);
+                    final var init = d$5.init();
+                    if (init != null) {
+                        statement(init);
+                    }
                     for (final var k : d$5.constructors()) {
                         types = new HashMap<String, TypeRef>(members);
                         params(k.params());
@@ -151,12 +156,16 @@ import org.axl.compiler.check.TypeInference;
         }
     }
     private void methods(List<Decl.Function> methods, Map<String, TypeRef> members) {
+        final var signatures = new HashSet<String>();
         for (final var m : methods) {
             types = new HashMap<String, TypeRef>(members);
-            function(m);
+            function(m, signatures);
         }
     }
-    private void function(Decl.Function f) {
+    private void function(Decl.Function f, Set<String> signatures) {
+        if (byName.containsKey(f.name()) && !signatures.add(f.name() + "/" + f.params().size()) && Nulls.equal(arityOf(f.name()), f.params().size())) {
+            unknown.add(f.name());
+        }
         params(f.params());
         result = f.returnType();
         final var exprBody = f.exprBody();
@@ -183,7 +192,10 @@ import org.axl.compiler.check.TypeInference;
                 visit(e$3.target(), null);
             }
             case Expr.Call e$4 -> {
-                called.add(e$4.name());
+                final var named = byName.get(e$4.name());
+                if (byName.isEmpty() || (named != null && (named.stream().anyMatch(f -> Decl.takes(f, e$4.args().size()))))) {
+                    called.add(e$4.name());
+                }
                 final var target = e$4.target();
                 if (target != null) {
                     visit(target, null);
@@ -260,7 +272,9 @@ import org.axl.compiler.check.TypeInference;
             case Expr.Pipe e$20 -> {
                 visit(e$20.source(), null);
                 for (final var stage : e$20.stages()) {
-                    called.add(stage.name());
+                    if (byName.isEmpty()) {
+                        called.add(stage.name());
+                    }
                     visitAll(stage.args());
                     final var lambda = stage.lambda();
                     if (lambda != null) {
@@ -377,13 +391,12 @@ import org.axl.compiler.check.TypeInference;
     }
     /** The number of parameters of the target functions and methods of that name, or null when they differ or there is none. */
     private @Nullable Integer arityOf(String name) {
-        final var counts = new HashSet<Integer>();
-        for (final var f : targets) {
-            if (f.name().equals(name)) {
-                counts.add(f.params().size());
-            }
+        final var named = byName.get(name);
+        if (named == null) {
+            return null;
         }
-        return (counts.size() == 1 ? counts.iterator().next() : null);
+        final var count = named.getFirst().params().size();
+        return (named.stream().allMatch(f -> f.params().size() == count) ? count : null);
     }
     /**
      * The checked exceptions that the method of each Java interface that may stand in the slot declares, the interfaces
@@ -510,7 +523,7 @@ import org.axl.compiler.check.TypeInference;
     public static Set<String> usedNames(SourceFile file, JavaClasses classes) {
         Nulls.param(file, "file");
         Nulls.param(classes, "classes");
-        final var references = new References(file, classes, List.of());
+        final var references = new References(file, classes, Map.of());
         references.visitFile();
         final var names = new HashSet<String>(references.called);
         names.addAll(references.referred);
@@ -520,10 +533,11 @@ import org.axl.compiler.check.TypeInference;
     public static Map<String, List<String>> referenceThrows(SourceFile file, JavaClasses classes) {
         Nulls.param(file, "file");
         Nulls.param(classes, "classes");
-        final var references = new References(file, classes, privateFunctions(file));
+        final var functions = privateFunctions(file);
+        final var references = new References(file, classes, Nulls.groupBy(functions.stream(), f -> f.name()));
         references.visitFile();
         final var result = new HashMap<String, List<String>>();
-        for (final var f : privateFunctions(file)) {
+        for (final var f : functions) {
             final var name = f.name();
             final var allowed = references.allowed.get(name);
             if (allowed != null && !allowed.isEmpty() && !references.called.contains(name) && !references.unknown.contains(name)) {
@@ -554,11 +568,12 @@ import org.axl.compiler.check.TypeInference;
                 targets.addAll(functions.stream().filter(f -> !f.isPrivate()).toList());
             }
         }
+        final var byName = Nulls.groupBy(targets.stream(), f -> f.name());
         final var called = new HashSet<String>();
         final var unknown = new HashSet<String>();
         final var allowed = new HashMap<String, List<String>>();
         for (final var file : files) {
-            final var references = new References(file, classes, targets);
+            final var references = new References(file, classes, byName);
             references.visitFile();
             called.addAll(references.called);
             unknown.addAll(references.unknown);

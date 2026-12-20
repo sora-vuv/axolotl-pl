@@ -1,0 +1,8 @@
+package app
+
+import java.io.StringReader
+
+fn read(input: StringReader, row: Int) -> String = Character.toString(input.read())
+
+@Throws(java.io.FileNotFoundException.class)
+fn annotated(input: StringReader, row: Int) -> String = Character.toString(input.read())

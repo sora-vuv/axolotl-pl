@@ -7035,3 +7035,48 @@ Gradle regenerated and verified the bootstrap. All 149
 compiler tests, 105 targeted conformance cases, 29 javac
 tests, 85 IntelliJ tests and the strict documentation build
 passed.
+
+## Round 202: distinguishing callbacks from calls by argument count
+
+A private `read(input, row)` passed to a Java row reader
+could not call `input.read()`. Renaming the function to
+`letter` was enough to make the same code work. The check
+for direct calls recorded the name alone. A pipe stage
+could likewise rule out a callback called `map`.
+
+The reference visitor indexes targets by name once per
+package or private file. A call must fit a declaration's
+parameter count, including zero or more varargs. A built-in
+pipe stage still visits its arguments and lambda. The
+visitor now sees calls in data class initializers too.
+The separate walk for methods used on private types keeps
+all names, so a `withName` used in the same example is
+still generated.
+
+The javac pass for public functions now leaves private
+methods alone. With the old pass over the new translation
+a private zero-argument overload acquired the public
+callback's `throws IOException` and the program incorrectly
+ran. The test now reports AXL100 in the private body.
+
+Claude Code was unavailable. An independent Astra agent
+reviewed the changes directly. A second private overload
+with the same number of parameters could still gain the
+exception through the translator. The check now declines
+inference for an ambiguous group on one owner. It still
+works by name, so a collision can also prevent inference
+elsewhere in the file or package. The upgrade guide explains
+when to give the intended overload an explicit `@Throws`.
+The review also reproduced two successive `throws` keywords
+when a public callback already declared a narrower exception.
+The javac pass now appends to the existing clause. Astra
+approved both fixes.
+
+The example ran with private, public and varargs methods,
+a pipeline, a wither and an explicit exception declaration.
+Three negative cases checked the exact positions of eleven
+AXL100 diagnostics, including eight directly called functions.
+Gradle regenerated and verified the bootstrap. All 149
+compiler tests, 112 targeted conformance cases, 29 javac
+tests, 85 IntelliJ tests and the strict documentation
+build passed.

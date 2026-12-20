@@ -935,6 +935,14 @@ Five places may let a checked exception through, because a Java signature declar
   call takes its place, the compiler allows only exceptions common to the remaining callback interfaces.
   Qualify the call as `Rows.first(text, Main::letter)` to select a single owner. A chain such as
   `jdbc.sql(...).query(Main::mapAuthor)` is not covered; use a lambda or an `attempt` there.
+
+  When checking for calls, `input.read()` cannot call a two-argument `read(input, row)`. A
+  `vararg` can take zero or more values, including a list after `*`. A built-in pipe stage
+  such as `map` does not call a function of the same name. The check is conservative about
+  receivers. A call of the same name that fits the parameter count can still rule out
+  inferred exceptions. So can overloads with different numbers of parameters or two
+  overloads on the same type that take the same number of arguments. Use an explicit
+  `@Throws` on the intended overload in that case.
 - A function, method or constructor annotated `@Throws(IOException.class)` (or `@Throws({ A.class, B.class })`,
   `axl.lang.Throws`, named as Kotlin's) declares those exceptions in its Java signature, so Java callers can catch them,
   and its body may call code that throws them without `attempt`. Axolotl callers use `attempt`, as for a Java method

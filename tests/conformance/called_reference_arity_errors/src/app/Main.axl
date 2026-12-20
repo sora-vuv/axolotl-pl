@@ -1,0 +1,39 @@
+package app
+
+import java.io.StringReader
+import java.util.List
+
+private fn fixed(input: StringReader, row: Int) -> String = Character.toString(input.read())
+private fn empty(input: StringReader, vararg rows: Int) -> String = Character.toString(input.read())
+private fn many(input: StringReader, vararg rows: Int) -> String = Character.toString(input.read())
+private fn spread(input: StringReader, vararg rows: Int) -> String = Character.toString(input.read())
+private fn fromInit(input: StringReader, row: Int) -> String = Character.toString(input.read())
+private fn fromPipe(input: StringReader, row: Int) -> String = Character.toString(input.read())
+
+data class Start(val input: StringReader) {
+    init {
+        println(fromInit(input, 1))
+    }
+}
+
+fn main() {
+    println(Rows.first("a", Main::fixed))
+    val b: String = Rows.first("b", Main::empty)
+    println(b)
+    val c: String = Rows.first("c", Main::many)
+    println(c)
+    val d: String = Rows.first("d", Main::spread)
+    println(d)
+    println(Rows.first("e", Main::fromInit))
+    println(Rows.first("f", Main::fromPipe))
+    println(Rows.first("g", Callbacks::read))
+    println(Rows.first("h", Callbacks::fromDefault))
+    val input = StringReader("abcdefg")
+    println(fixed(input = input, row = 0))
+    println(empty(input))
+    println(many(input, 0, 1, 2))
+    println(spread(input, *List.of(1, 2)))
+    println(Start(input))
+    println(List.of(1) |> map { fromPipe(input, it) })
+    println(Callbacks.read(input, 0))
+}
